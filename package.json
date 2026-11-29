@@ -1,0 +1,43 @@
+{
+  "name": "greenwave-v2v",
+  "private": true,
+  "version": "1.1.0",
+  "type": "module",
+  "description": "GreenWave V2V: live in-car cockpit, GLOSA lab, signed P2P hazard mesh and BlackBox",
+  "scripts": {
+    "dev": "vite --host 0.0.0.0 --port 5173",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 0.0.0.0 --port 4173",
+    "typecheck": "tsc --noEmit",
+    "test:core": "node --import tsx --test tests/core.test.ts",
+    "test:all": "npm run typecheck && npm run test:core && npm run build && playwright test",
+    "relay": "tsx relay/microEdgeRelay.ts",
+    "test": "playwright test",
+    "test:headed": "playwright test --headed"
+  },
+  "dependencies": {
+    "fflate": "^0.8.2",
+    "lucide-react": "^0.468.0",
+    "maplibre-gl": "^5.6.0",
+    "qrcode": "^1.5.4",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "trystero": "^0.21.6",
+    "y-indexeddb": "^9.0.12",
+    "yjs": "^13.6.27"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.55.0",
+    "@tailwindcss/vite": "^4.1.0",
+    "@types/geojson": "^7946.0.16",
+    "@types/node": "^22.10.0",
+    "@types/qrcode": "^1.5.5",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@vitejs/plugin-react": "^5.0.0",
+    "tailwindcss": "^4.1.0",
+    "tsx": "^4.20.0",
+    "typescript": "^5.8.0",
+    "vite": "^7.1.0"
+  }
+}
