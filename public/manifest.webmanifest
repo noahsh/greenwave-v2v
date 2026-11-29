@@ -2,7 +2,7 @@
   "id": "./",
   "name": "GreenWave V2V — Live Drive & Hazard Mesh",
   "short_name": "GreenWave",
-  "description": "Live in-car GPS/IMU cockpit, signed P2P hazard mesh, 60s BlackBox and convoy radar. Zero cloud account.",
+  "description": "Live in-car navigation with OSM speed limits, signed P2P hazard-aware routing, local dashcam, 60s BlackBox and convoy radar. Zero cloud account.",
   "start_url": "./?mode=drive&source=pwa",
   "scope": "./",
   "display": "standalone",
@@ -30,7 +30,7 @@
       "sizes": "390x844",
       "type": "image/png",
       "form_factor": "narrow",
-      "label": "Live Drive setup"
+      "label": "Live navigation cockpit"
     },
     {
       "src": "screenshot-desktop.png",

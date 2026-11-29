@@ -1,0 +1,545 @@
+/* DriveMap.css — full-bleed Live Drive navigation map. */
+
+.gw-drive-map {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  border-radius: inherit;
+  isolation: isolate;
+  color: var(--text, #eef6ff);
+  font-family: var(--font-mono, "Cascadia Code", "Consolas", monospace);
+  background-color: var(--obsidian, #05070b);
+  background-image:
+    radial-gradient(ellipse 72% 52% at 50% 42%, rgba(0, 210, 255, 0.07), transparent 68%),
+    linear-gradient(rgba(0, 245, 155, 0.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 210, 255, 0.035) 1px, transparent 1px);
+  background-size: 100% 100%, 44px 44px, 44px 44px;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+.gw-drive-map::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    linear-gradient(180deg, rgba(5, 7, 11, 0.22), transparent 16%, transparent 84%, rgba(5, 7, 11, 0.34)),
+    radial-gradient(ellipse 82% 74% at 50% 44%, transparent 54%, rgba(5, 7, 11, 0.36) 100%);
+}
+
+.gw-drive-map__canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.gw-drive-map__canvas .maplibregl-map {
+  position: absolute;
+  inset: 0;
+  font-family: inherit;
+}
+
+.gw-drive-map__canvas .maplibregl-canvas {
+  outline: none;
+}
+
+.gw-drive-map__canvas .maplibregl-control-container {
+  z-index: 6;
+}
+
+.gw-drive-map .maplibregl-ctrl-attrib.maplibregl-compact {
+  margin: 0 12px 12px 0;
+  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.08));
+  border-radius: 7px;
+  background: rgba(5, 10, 16, 0.8);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.gw-drive-map .maplibregl-ctrl-attrib {
+  font-family: var(--font-mono, "Cascadia Code", monospace);
+  font-size: 8px;
+  letter-spacing: 0.04em;
+  color: var(--muted, #66788b);
+}
+
+.gw-drive-map .maplibregl-ctrl-attrib a {
+  color: var(--text-soft, #a8b8c9);
+}
+
+.gw-drive-map .maplibregl-ctrl-attrib-button {
+  width: 24px;
+  height: 24px;
+  background-color: rgba(5, 10, 16, 0.9);
+}
+
+.gw-drive-map__hud {
+  position: absolute;
+  z-index: 5;
+  top: 14px;
+  left: 14px;
+  right: 14px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+  flex-wrap: wrap;
+}
+
+.gw-drive-map__status,
+.gw-drive-map__mode {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 28px;
+  padding: 6px 9px;
+  border: 1px solid rgba(0, 245, 155, 0.26);
+  border-radius: 8px;
+  background: rgba(5, 10, 16, 0.83);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(12px);
+  font-size: 8px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.gw-drive-map__status {
+  color: var(--emerald, #00f59b);
+}
+
+.gw-drive-map__status[data-state="offline"] {
+  color: var(--amber, #ffb020);
+  border-color: rgba(255, 176, 32, 0.34);
+  background: rgba(20, 14, 4, 0.85);
+}
+
+.gw-drive-map__status-dot {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+  animation: gw-drive-map-blink 1.8s ease-in-out infinite;
+}
+
+.gw-drive-map__status[data-state="offline"] .gw-drive-map__status-dot {
+  animation: none;
+}
+
+.gw-drive-map__status-icon {
+  display: inline-flex;
+  color: currentColor;
+}
+
+.gw-drive-map__status-icon svg,
+.gw-drive-map__mode svg {
+  width: 12px;
+  height: 12px;
+}
+
+.gw-drive-map__status-sub {
+  padding-left: 5px;
+  border-left: 1px solid var(--stroke, rgba(255, 255, 255, 0.08));
+  color: var(--muted, #66788b);
+  font-size: 7px;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+}
+
+.gw-drive-map__mode {
+  color: var(--text-soft, #a8b8c9);
+  border-color: var(--stroke, rgba(255, 255, 255, 0.08));
+}
+
+.gw-drive-map__mode svg {
+  color: var(--cyan, #00d2ff);
+  transition: transform 0.18s ease;
+}
+
+.gw-drive-map__dest-chip {
+  position: absolute;
+  z-index: 5;
+  left: 14px;
+  bottom: 14px;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: min(58%, 330px);
+  padding: 7px 10px;
+  border: 1px solid rgba(0, 245, 155, 0.24);
+  border-radius: 8px;
+  background: rgba(5, 10, 16, 0.83);
+  color: var(--text-soft, #a8b8c9);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(12px);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  text-transform: uppercase;
+  pointer-events: none;
+}
+
+.gw-drive-map__dest-chip svg {
+  flex: none;
+  color: var(--emerald, #00f59b);
+}
+
+.gw-drive-map__dest-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gw-drive-map__attrib {
+  position: absolute;
+  z-index: 5;
+  right: 12px;
+  bottom: 12px;
+  padding: 5px 7px;
+  border: 1px solid var(--stroke, rgba(255, 255, 255, 0.08));
+  border-radius: 6px;
+  background: rgba(5, 10, 16, 0.8);
+  color: var(--muted, #66788b);
+  font-size: 7px;
+  letter-spacing: 0.06em;
+  pointer-events: none;
+}
+
+/* ---- MapLibre DOM markers ------------------------------------------------- */
+
+.gw-drive-map__car {
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: 58px;
+  pointer-events: none;
+}
+
+.gw-drive-map__car-halo {
+  position: absolute;
+  inset: 9px;
+  border: 1px solid rgba(0, 245, 155, 0.45);
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(0, 245, 155, 0.24), rgba(0, 245, 155, 0) 68%);
+  box-shadow: 0 0 20px rgba(0, 245, 155, 0.22);
+  animation: gw-drive-map-pulse 2.1s ease-out infinite;
+}
+
+.gw-drive-map__car-body {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid rgba(0, 245, 155, 0.62);
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 30%, #0e2c22, rgba(4, 10, 8, 0.96));
+  box-shadow:
+    0 0 20px rgba(0, 245, 155, 0.46),
+    0 7px 18px rgba(0, 0, 0, 0.55);
+}
+
+.gw-drive-map__car-arrow {
+  width: 15px;
+  height: 19px;
+  background: linear-gradient(180deg, #dcfff1, var(--emerald, #00f59b));
+  clip-path: polygon(50% 0, 100% 100%, 50% 78%, 0 100%);
+  filter: drop-shadow(0 0 6px rgba(0, 245, 155, 0.7));
+}
+
+.gw-drive-map__dest {
+  width: 28px;
+  height: 34px;
+  pointer-events: none;
+}
+
+.gw-drive-map__dest-pin {
+  position: absolute;
+  left: 50%;
+  bottom: 0;
+  width: 28px;
+  height: 34px;
+  transform: translateX(-50%);
+  color: var(--emerald, #00f59b);
+  filter: drop-shadow(0 0 9px rgba(0, 245, 155, 0.55));
+}
+
+.gw-drive-map__dest-pin path {
+  fill: rgba(0, 245, 155, 0.18);
+  stroke: currentColor;
+  stroke-width: 1.8;
+}
+
+.gw-drive-map__dest-pin circle {
+  fill: #04100c;
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+
+.gw-drive-map__dest-label {
+  position: absolute;
+  left: calc(100% + 8px);
+  bottom: 13px;
+  max-width: 190px;
+  overflow: hidden;
+  padding: 5px 8px;
+  border: 1px solid rgba(0, 245, 155, 0.26);
+  border-radius: 7px;
+  background: rgba(5, 10, 16, 0.87);
+  color: #dffdf2;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.4);
+  backdrop-filter: blur(10px);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.gw-drive-map__hazard {
+  display: grid;
+  place-items: center;
+  width: calc(24px * var(--hazard-scale, 1));
+  height: calc(24px * var(--hazard-scale, 1));
+  color: var(--amber, #ffb020);
+  cursor: help;
+  pointer-events: auto;
+}
+
+.gw-drive-map__hazard[data-tone="crimson"] {
+  color: var(--crimson, #ff2a55);
+}
+
+.gw-drive-map__hazard[data-tone="amber"] {
+  color: var(--amber, #ffb020);
+}
+
+.gw-drive-map__hazard[data-tone="cyan"] {
+  color: var(--cyan, #00d2ff);
+}
+
+.gw-drive-map__hazard-ring {
+  position: absolute;
+  inset: 0;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 14px currentColor;
+  opacity: 0.17;
+}
+
+.gw-drive-map__hazard-core {
+  width: 8px;
+  height: 8px;
+  border: 1px solid rgba(5, 7, 11, 0.75);
+  border-radius: 50%;
+  background: currentColor;
+  box-shadow: 0 0 10px currentColor;
+}
+
+/* ---- Offline SVG schematic ------------------------------------------------ */
+
+.gw-drive-map__fallback {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  background-image:
+    linear-gradient(rgba(0, 245, 155, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 210, 255, 0.04) 1px, transparent 1px),
+    radial-gradient(ellipse 58% 50% at 50% 44%, rgba(0, 245, 155, 0.055), transparent 72%);
+  background-size: 56px 56px, 56px 56px, 100% 100%;
+}
+
+.gw-drive-map__fallback svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.gw-drive-map__schematic-glow {
+  fill: none;
+  stroke: var(--emerald, #00f59b);
+  stroke-width: 24;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  opacity: 0.16;
+  filter: blur(9px);
+}
+
+.gw-drive-map__schematic-casing {
+  fill: none;
+  stroke: rgba(3, 12, 9, 0.96);
+  stroke-width: 16;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.gw-drive-map__schematic-route {
+  fill: none;
+  stroke: var(--emerald, #00f59b);
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  filter: drop-shadow(0 0 6px rgba(0, 245, 155, 0.5));
+}
+
+.gw-drive-map__schematic-halo {
+  fill: rgba(0, 245, 155, 0.14);
+  stroke: rgba(0, 245, 155, 0.36);
+  stroke-width: 1.5;
+}
+
+.gw-drive-map__schematic-car {
+  fill: var(--emerald, #00f59b);
+  stroke: #03120d;
+  stroke-width: 1.4;
+  filter: drop-shadow(0 0 8px rgba(0, 245, 155, 0.6));
+}
+
+.gw-drive-map__schematic-hazard {
+  color: var(--amber, #ffb020);
+}
+
+.gw-drive-map__schematic-hazard[data-tone="crimson"] {
+  color: var(--crimson, #ff2a55);
+}
+
+.gw-drive-map__schematic-hazard[data-tone="cyan"] {
+  color: var(--cyan, #00d2ff);
+}
+
+.gw-drive-map__schematic-label {
+  fill: #dffdf2;
+  stroke: rgba(5, 7, 11, 0.9);
+  stroke-width: 4px;
+  paint-order: stroke;
+  stroke-linejoin: round;
+  font-family: var(--font-mono, "Cascadia Code", monospace);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.gw-drive-map__schematic-empty {
+  fill: var(--muted, #66788b);
+  font-family: var(--font-mono, "Cascadia Code", monospace);
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+}
+
+.gw-drive-map__fallback-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 16px;
+  max-width: 72%;
+  overflow: hidden;
+  padding: 5px 9px;
+  transform: translateX(-50%);
+  border: 1px solid rgba(255, 176, 32, 0.24);
+  border-radius: 6px;
+  background: rgba(19, 13, 4, 0.8);
+  color: var(--amber, #ffb020);
+  font-size: 7px;
+  font-weight: 600;
+  letter-spacing: 0.14em;
+  text-align: center;
+  text-overflow: ellipsis;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+/* ---- Motion --------------------------------------------------------------- */
+
+@keyframes gw-drive-map-pulse {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.42);
+    opacity: 0;
+  }
+}
+
+@keyframes gw-drive-map-blink {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 460px) {
+  .gw-drive-map__hud {
+    top: 10px;
+    left: 10px;
+    right: 10px;
+    gap: 6px;
+  }
+
+  .gw-drive-map__status,
+  .gw-drive-map__mode {
+    min-height: 26px;
+    padding: 5px 7px;
+    font-size: 7.5px;
+    letter-spacing: 0.1em;
+  }
+
+  .gw-drive-map__status-sub {
+    display: none;
+  }
+
+  .gw-drive-map__dest-chip {
+    left: 10px;
+    bottom: 10px;
+    max-width: 62%;
+    padding: 6px 8px;
+    font-size: 7.5px;
+  }
+
+  .gw-drive-map__dest-label {
+    max-width: 148px;
+    font-size: 7.5px;
+  }
+
+  .gw-drive-map__attrib {
+    right: 10px;
+    bottom: 10px;
+    font-size: 6.5px;
+  }
+
+  .gw-drive-map .maplibregl-ctrl-attrib.maplibregl-compact {
+    margin: 0 10px 10px 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .gw-drive-map__car-halo,
+  .gw-drive-map__status-dot {
+    animation: none;
+  }
+
+  .gw-drive-map__mode svg {
+    transition: none;
+  }
+}

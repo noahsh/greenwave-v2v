@@ -1,4 +1,5 @@
 /** Shared domain types. All SI units unless a suffix says otherwise. */
+import type { NavigationSnapshot } from '../nav/types';
 
 export type ViewMode = 'drive' | 'cockpit' | 'pill' | 'swarm' | 'convoy';
 
@@ -268,6 +269,19 @@ export interface AudioState {
   lastCue: string | null;
 }
 
+/** Dashcam capability and circular-buffer state exposed to the cockpit. */
+export interface CameraStatus {
+  active: boolean;
+  supported: boolean;
+  facingMode: 'environment' | 'user';
+  error: string | null;
+  bufferedSeconds: number;
+  mimeType: string;
+  width: number;
+  height: number;
+  evidenceCount: number;
+}
+
 export type DrivePermission = 'unknown' | 'granted' | 'denied' | 'unsupported';
 
 export interface DriveState {
@@ -325,6 +339,7 @@ export interface RuntimeSnapshot {
   packets: PacketLogEntry[];
   crdt: { lights: number; hazards: number; persisted: boolean };
   drive: DriveState;
+  nav: NavigationSnapshot;
   identity: {
     signerIdHex: string;
     secondsRemaining: number;
@@ -337,6 +352,7 @@ export interface RuntimeSnapshot {
   motion: MotionEstimate;
   obd: ObdSnapshot;
   audio: AudioState;
+  camera: CameraStatus;
   incidents: BlackBoxIncident[];
   recording: { active: boolean; bufferedSeconds: number; armed: boolean };
   convoyRoom: string;

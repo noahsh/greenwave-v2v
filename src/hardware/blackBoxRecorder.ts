@@ -182,7 +182,12 @@ export class BlackBoxRecorder {
   async exportIncidentZip(
     incident: BlackBoxIncident,
     meta: { signerIdHex: string; vehicleName: string; includeClip?: boolean },
-    overrides: { telemetry?: TelemetryFrame[]; clip?: Blob | null } = {},
+    overrides: {
+      telemetry?: TelemetryFrame[];
+      clip?: Blob | null;
+      /** Optional cabin/dash camera clip captured by the live Drive camera. */
+      cameraClip?: Blob | null;
+    } = {},
   ): Promise<Blob> {
     const exportedAt = new Date().toISOString();
     const telemetry =
@@ -194,9 +199,10 @@ export class BlackBoxRecorder {
       : meta.includeClip
         ? this.getClipBlob()
         : null;
+    const cameraClip = meta.includeClip ? overrides.cameraClip ?? null : null;
     const manifest = {
       app: 'GreenWave V2V',
-      schema: 1,
+      schema: 2,
       exportedAt,
       incident,
       signerId: meta.signerIdHex,
@@ -205,6 +211,7 @@ export class BlackBoxRecorder {
       windowSeconds: WINDOW_SECONDS,
       samples: telemetry.length,
       clipIncluded: Boolean(meta.includeClip && clip),
+      cameraIncluded: Boolean(cameraClip),
       privacy: 'Locally generated. ECDSA keys are ephemeral and never exported.',
       safety: 'BlackBox data is evidentiary telemetry, not a certified crash recorder.',
     };
@@ -230,6 +237,10 @@ export class BlackBoxRecorder {
     };
     if (meta.includeClip && clip) {
       files['clip.webm'] = new Uint8Array(await clip.arrayBuffer());
+    }
+    if (cameraClip) {
+      const extension = cameraClip.type.includes('mp4') ? 'mp4' : 'webm';
+      files[`camera.${extension}`] = new Uint8Array(await cameraClip.arrayBuffer());
     }
     const zipped = zipSync(files, { level: 6 });
     return new Blob([zipped.buffer as ArrayBuffer], { type: 'application/zip' });

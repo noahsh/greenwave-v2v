@@ -1,5 +1,5 @@
 /* GreenWave V2V offline shell. Signed mesh frames never enter this cache. */
-const CACHE = 'greenwave-shell-v5';
+const CACHE = 'greenwave-shell-v6';
 const SCOPE = self.registration.scope;
 const local = (path = '') => new URL(path, SCOPE).toString();
 const SHELL = [

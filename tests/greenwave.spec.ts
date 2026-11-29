@@ -16,6 +16,18 @@ type RuntimeSnapshotShape = {
     hazardsReported: number;
     gpsPermission: string;
   };
+  nav: {
+    phase: string;
+    voiceEnabled: boolean;
+    voiceSupported: boolean;
+    speedLimitKmh: number | null;
+    speedLimitSource: string | null;
+    parkedAt: { lat: number; lon: number } | null;
+    route: { distanceM: number; durationS: number; source: string } | null;
+    routeOptions: { badge: string; hazardCount: number; recommended: boolean }[];
+    progress: { distanceToNextM: number; remainingM: number; etaAt: number } | null;
+    nextInstruction: string | null;
+  };
   simRunning: boolean;
   mesh: { peers: number; relayActive: boolean; path: string; room: string };
   trust: {
@@ -46,11 +58,33 @@ declare global {
 const uniqueRoom = (): string =>
   `test-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
 
+const EXTERNAL_ASSET_HOSTS = [
+  'arcgisonline.com',
+  'basemaps.cartocdn.com',
+  'photon.komoot.io',
+  'overpass-api.de',
+  'router.project-osrm.org',
+  'tile.openstreetmap.org',
+  'relay.damus.io',
+];
+
 function collectErrors(page: Page): string[] {
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(`pageerror: ${error.message}`));
   page.on('console', (message) => {
-    if (message.type() === 'error') errors.push(`console: ${message.text()}`);
+    if (message.type() !== 'error') return;
+    const text = message.text();
+    const source = message.location().url;
+    // A public basemap, geocoder or Overpass outage is not an application
+    // error: the cockpit must keep working offline. Only local/runtime errors
+    // fail the suite.
+    if (
+      text.startsWith('Failed to load resource') &&
+      (source === '' || EXTERNAL_ASSET_HOSTS.some((host) => source.includes(host)))
+    ) {
+      return;
+    }
+    errors.push(`console: ${text}${source ? ` (${source})` : ''}`);
   });
   return errors;
 }
@@ -364,6 +398,189 @@ test.describe('GreenWave V2V — production runtime', () => {
     test.use({
       permissions: ['geolocation'],
       geolocation: { latitude: 45.5231, longitude: -122.6765, accuracy: 6 },
+    });
+
+    test('plans a real OSRM route, scores P2P hazards, and navigates with OSM speed limits', async ({
+      page,
+    }) => {
+      const osrmRoute = {
+        distance: 4200,
+        duration: 480,
+        geometry: {
+          type: 'LineString',
+          coordinates: [
+            [-122.6765, 45.5231],
+            [-122.67, 45.526],
+            [-122.662, 45.533],
+            [-122.657, 45.541],
+            [-122.653, 45.548],
+            [-122.6505, 45.555],
+          ],
+        },
+        legs: [
+          {
+            distance: 4200,
+            duration: 480,
+            steps: [
+              {
+                distance: 900,
+                duration: 100,
+                name: 'SE Powell Blvd',
+                maneuver: { type: 'depart', modifier: 'east', location: [-122.6765, 45.5231] },
+              },
+              {
+                distance: 1400,
+                duration: 160,
+                name: 'SE 52nd Ave',
+                maneuver: { type: 'turn', modifier: 'left', location: [-122.67, 45.526] },
+              },
+              {
+                distance: 1300,
+                duration: 150,
+                name: 'SE Powell Blvd',
+                maneuver: { type: 'turn', modifier: 'right', location: [-122.662, 45.541] },
+              },
+              {
+                distance: 600,
+                duration: 70,
+                name: 'Powell Butte',
+                maneuver: { type: 'turn', modifier: 'left', location: [-122.653, 45.548] },
+              },
+              {
+                distance: 0,
+                duration: 0,
+                name: 'Powell Butte',
+                maneuver: { type: 'arrive', location: [-122.6505, 45.555] },
+              },
+            ],
+          },
+        ],
+      };
+      await page.route('**/photon.komoot.io/**', (route) =>
+        route.fulfill({
+          json: {
+            type: 'FeatureCollection',
+            features: [
+              {
+                type: 'Feature',
+                properties: {
+                  osm_id: 101,
+                  osm_type: 'W',
+                  name: 'Powell Butte',
+                  street: 'SE Powell Blvd',
+                  city: 'Portland',
+                  state: 'Oregon',
+                  country: 'United States',
+                  osm_value: 'peak',
+                },
+                geometry: { type: 'Point', coordinates: [-122.6505, 45.555] },
+              },
+            ],
+          },
+        }),
+      );
+      await page.route('**/router.project-osrm.org/**', (route) =>
+        route.fulfill({
+          json: {
+            code: 'Ok',
+            routes: [
+              osrmRoute,
+              {
+                ...osrmRoute,
+                distance: 4700,
+                duration: 600,
+                geometry: {
+                  type: 'LineString',
+                  coordinates: [
+                    [-122.6765, 45.5231],
+                    [-122.69, 45.53],
+                    [-122.688, 45.546],
+                    [-122.67, 45.554],
+                    [-122.6505, 45.555],
+                  ],
+                },
+              },
+            ],
+            waypoints: [],
+          },
+        }),
+      );
+      await page.route('**/overpass-api.de/**', (route) =>
+        route.fulfill({
+          json: {
+            version: 0.6,
+            elements: [
+              {
+                type: 'way',
+                id: 987,
+                center: { lat: 45.5232, lon: -122.6764 },
+                tags: { highway: 'primary', maxspeed: '35 mph', name: 'SE Powell Blvd' },
+              },
+            ],
+          },
+        }),
+      );
+
+      const errors = await boot(page, uniqueRoom());
+      await go(page, 'drive');
+      await expect(page.getByTestId('drive-setup')).toBeVisible();
+      await page.getByTestId('nav-search-open').click();
+      await page.getByTestId('drive-search-input').fill('Powell Butte');
+      await expect(page.getByTestId('drive-search-result').first()).toBeVisible({ timeout: 15_000 });
+      await page.getByTestId('drive-search-result').first().click();
+      await expect(page.getByTestId('nav-route-summary')).toBeVisible({ timeout: 20_000 });
+      await expect(page.getByTestId('nav-route-option')).toHaveCount(2);
+
+      const planned = await snapshot(page);
+      expect(planned.nav.phase).toBe('preview');
+      expect(planned.nav.route?.source).toBe('osrm');
+      expect(planned.nav.route?.distanceM).toBe(4200);
+      expect(planned.nav.routeOptions[0].recommended).toBe(true);
+
+      await page.getByTestId('drive-consent').check();
+      await page.getByTestId('drive-internet-mesh').uncheck();
+      await page.getByTestId('drive-start').click();
+      await expect(page.getByTestId('drive-hud')).toBeVisible({ timeout: 25_000 });
+      await expect.poll(async () => (await snapshot(page)).nav.phase, { timeout: 20_000 }).toBe(
+        'navigating',
+      );
+      await expect(page.getByTestId('nav-instruction')).toContainText('Turn left onto SE 52nd Ave');
+      await expect(page.getByTestId('nav-distance')).toContainText('900');
+      await expect(page.getByTestId('nav-eta')).not.toHaveText('—');
+
+      // Simulate a moving fix so the OSM speed-limit lookup is allowed; GPS speed
+      // in the emulator is 0 until coordinates move.
+      await page.evaluate(() => {
+        const debug = (window as unknown as {
+          __greenwaveDebug?: {
+            navigation: {
+              updatePosition: (point: { lat: number; lon: number }, heading: number, speed: number) => void;
+            };
+          };
+        }).__greenwaveDebug;
+        debug?.navigation.updatePosition({ lat: 45.5233, lon: -122.6763 }, 90, 12);
+      });
+      await expect(page.getByTestId('nav-speed-limit')).toContainText('56', { timeout: 10_000 });
+      await expect.poll(async () => (await snapshot(page)).nav.speedLimitSource).toBe('osm');
+
+      const voiceBefore = (await snapshot(page)).nav.voiceEnabled;
+      if ((await snapshot(page)).nav.voiceSupported) {
+        await page.getByTestId('nav-voice-rail').click();
+        await expect.poll(async () => (await snapshot(page)).nav.voiceEnabled).toBe(!voiceBefore);
+        await page.getByTestId('nav-voice-rail').click();
+      }
+
+      await page.getByTestId('nav-camera').click();
+      await expect(page.getByTestId('drive-camera-sheet')).toBeVisible();
+      await page.getByTestId('drive-camera-close').click();
+      await expect(page.getByTestId('drive-camera-sheet')).toHaveCount(0);
+
+      await page.getByTestId('drive-end').click();
+      await page.getByTestId('drive-end').click();
+      await expect(page.getByTestId('drive-setup')).toBeVisible({ timeout: 15_000 });
+      await expect.poll(async () => (await snapshot(page)).nav.parkedAt, { timeout: 15_000 }).not.toBeNull();
+      await expect(page.getByTestId('drive-parked')).toContainText('SAVED');
+      expect(errors).toEqual([]);
     });
 
     test('starts a real GPS Drive session, shares a hazard, and returns to the demo', async ({ page }) => {

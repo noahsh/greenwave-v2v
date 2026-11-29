@@ -255,35 +255,83 @@ chunk of the session (WebM header) plus the last 60 s are kept. Telemetry is a 6
 at 10 Hz. Incident capture freezes its telemetry window and latest clip for export. After a
 reload, incidents restore metadata only; the UI reports zero samples and no clip rather than
 claiming RAM evidence that no longer exists. Incident export is a zero-dependency zip
-(`fflate.zipSync`) containing `telemetry.json`, `manifest.json`, `incident.md` and optional
-`clip.webm`. The 9:16 social clip is rendered on a 1080×1920 canvas for 6 s and encoded with
-MediaRecorder, then downloaded. Local evidence clips are mirrored to OPFS when available.
+(`fflate.zipSync`) containing `telemetry.json`, `manifest.json`, `incident.md`, optional
+`clip.webm` and optional `camera.<ext>`. The 9:16 social clip is rendered on a 1080×1920 canvas
+for 6 s and encoded with MediaRecorder, then downloaded. Local evidence clips are mirrored to
+OPFS when available.
+
+`CameraDashcam` is a separate local camera ring: `getUserMedia` (environment camera, no audio),
+VP9→VP8→WebM→MP4 MIME fallback, 1 s timeslices, 64 chunks / 60 s retention, and up to three
+frozen evidence clips. It is off until the user arms it, releases tracks on stop, and never
+uploads frames. When active, an incident also snapshots the camera ring and adds it to the ZIP.
 
 ## 11. Runtime / UI
 
 `GreenWaveRuntime` is an imperative orchestrator. It owns identity, mesh, trust, GLOSA,
-Yjs, audio, OBD, the sim and the Live Drive controller, and exposes an immutable snapshot
-through `useSyncExternalStore`. Emissions are coalesced to ≤10 Hz. The cockpit demo feed is
-explicitly badged `SIM CORRIDOR`; **Live Drive** is a separate consent-gated source that uses
-real GPS and device motion and pauses the demo trail. Live mode shows `NO SPaT` rather than
-inventing a green phase.
+Yjs, audio, OBD, navigation, the dashcam, the sim and the Live Drive controller, and exposes an
+immutable snapshot through `useSyncExternalStore`. Emissions are coalesced to ≤10 Hz. The cockpit
+demo feed is explicitly badged `SIM CORRIDOR`; **Live Drive** is a separate consent-gated source
+that uses real GPS and device motion and pauses the demo trail. Live mode shows `NO SPaT` rather
+than inventing a green phase.
 
-## 12. Live Drive
+## 12. Navigation
+
+`NavigationController` owns search, route alternatives, progress, HUD guidance, speed limits,
+voice and parking memory. It does not sign frames and never feeds routing decisions into trust or
+quorum.
+
+**Search / routing.** Photon (`photon.komoot.io`) supplies up to six OSM places; direct
+`lat, lon` input resolves locally to a “Pinned location” without a network call. OSRM
+(`router.project-osrm.org`, driving profile) is requested with `overview=full&geometries=geojson&steps=true&alternatives=2`.
+Each candidate is parsed into a `NavRoute`; unusable responses are discarded. If no road route is
+available, an explicitly labelled geodesic fallback is used. Routing requests are abortable and
+capped at 9 s.
+
+**Projection.** `projectOnRoute` caches a local equirectangular projection of the polyline and, per
+fix, finds the nearest segment in one O(n) pass. It returns the snapped point, travelled/remaining
+distance, off-route distance, next non-departure maneuver, ETA and `arrived` at `<25 m` remaining.
+
+**Hazard-aware options.** Confirmed live alerts and the Yjs corridor hazard cache are deduplicated
+and projected onto each candidate route. A hazard counts when it is within 160 m of the
+centreline. The route card shows the fastest option, any meaningfully clearer option (≥10 lower
+risk within 20 % of the fastest duration) and the number of hazards. The route line is advisory;
+the mesh remains the source of truth.
+
+**Guidance.** Step announcements fire once per 600/200/60 m bucket using SpeechSynthesis. Confirmed
+hazards within 450 m trigger one or two spoken warnings. The UI shows the next maneuver, distance,
+ETA, remaining distance/time and a `P2P CLEAR` / hazard count badge. Search is disabled above
+9 km/h in the moving HUD.
+
+**Auto-reroute.** A deviation >55 m for 5 s while navigating triggers one reroute from the current
+position, with a 15 s cooldown. A single bad fix does not reroute. Failures keep the old route and
+surface an advisory notice.
+
+**Speed limits.** `lookupSpeedLimit` posts a small Overpass query for `maxspeed` ways within 80 m,
+picks the nearest centre and parses km/h, mph, knots, `walk`, conservative urban defaults and
+`zoneNN` tags. Unknown values remain `—`. Results cache per geohash-7 cell for 10 minutes; a 20 s
+global network floor prevents highway-speed cell churn from hammering public Overpass. Over-speed
+warnings require a known limit and are advisory only.
+
+**Parking memory.** Ending Drive stores the last WGS84 position and a local time label in
+`localStorage`. The “Back to Parked Car” card can route to it by road. No server, plate or account.
+
+## 13. Live Drive
 
 `LiveDriveController` is only started from a direct tap after the driver checks the parked/mounted
 consent box. It requests motion permission first (iOS requires a user gesture), then starts
 `watchPosition` with high accuracy and a 15 s timeout. The session becomes active immediately and
 shows `ACQUIRING GPS` until the first fix; no packet is broadcast without a fix.
 
-At 10 Hz it pushes speed/heading/G-force telemetry into the BlackBox ring and draws the same data
-to the dedicated evidence canvas. At 2 Hz it signs a 128-byte heartbeat with the primary
-ephemeral identity and broadcasts it to the current geohash-6 room. It switches rooms using
-`GeohashRoamer` with the live position and pre-warms the next two cells. When online and the
+At 10 Hz it pushes speed/heading/G-force telemetry into the BlackBox ring, feeds the same fix to
+`NavigationController`, and draws the evidence canvas. At 2 Hz it signs a 128-byte heartbeat with
+the primary ephemeral identity and broadcasts it to the current geohash-6 room. It switches rooms
+using `GeohashRoamer` with the live position and pre-warms the next two cells. When online and the
 pre-drive “Join internet mesh” box is checked, the runtime enables Trystero/nostr peer discovery
 for the live geohash room (opt-out; local BroadcastChannel always remains). While Drive is active,
 the runtime announces only the primary device key and stops announcing demo vehicle identities;
-the demo corridor is paused. Ending the session stops location/motion watchers, releases the
-wake lock, disables auto-started signaling, returns to the demo room and resumes the simulator.
+the demo corridor is paused. Ending the session stops location/motion watchers, stores the parked
+position, releases the wake lock, disables auto-started signaling, returns to the demo room and
+resumes the simulator.
 
 Hard braking is detected from either IMU longitudinal deceleration above 0.35 g for 280 ms, or a
 GPS speed drop above 3.2 m/s² when IMU orientation is unreliable. Impacts come from the
@@ -291,11 +339,22 @@ cupholder-screened `MotionPipeline`. Each event is debounced for 10–12 s, sign
 hazard, and freezes a live incident in the vault. Manual pothole/hydroplane/debris reports are
 one-tap signed frames intended for a passenger or a parked car. Live mode never actuates the car.
 
-## 13. PWA & hosting
+## 14. Camera dashcam
+
+`CameraDashcam.start()` is called only from the camera sheet’s arm button. It requests a
+1280×720@30 rear stream with no audio, starts a 1 s MediaRecorder loop and keeps the WebM header
+plus recent clusters. The preview is muted/inline and attached through `attachPreview`. Stopping
+releases every track and clears `srcObject`; the last 60 s remains available for a local download.
+Incident capture freezes a copy, retains at most three, and the ZIP exporter includes it only when
+the user exports evidence. The camera never enters the V2V packet path.
+
+## 15. PWA & hosting
 
 The manifest uses relative `start_url`/`scope`/icons so the same build works at a domain root or
 under a GitHub Pages sub-path. `VITE_BASE` controls the Vite base; `sw.js` derives all cache URLs
-from `self.registration.scope`. The service worker precaches the shell, every Vite manifest chunk
-and the PNG icons, and applies a navigation fallback with query-string-insensitive matching.
-Shared hosts (`netlify.toml`, `vercel.json`) and a GitHub Pages workflow are included. Chrome's
-installability check reports zero errors; the app boots offline into Live Drive setup.
+from `self.registration.scope`. The `greenwave-shell-v6` service worker precaches the shell, every
+Vite manifest chunk and the PNG icons, and applies a navigation fallback with query-string-insensitive
+matching. Live map tiles are intentionally not precached; when they fail, the map keeps the background,
+route, car, hazard and destination layers and shows `OFFLINE MAP`. Shared hosts (`netlify.toml`,
+`vercel.json`) and a GitHub Pages workflow are included. Chrome's installability check reports zero
+errors; the app boots offline into Live Drive setup.

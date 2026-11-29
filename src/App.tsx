@@ -123,7 +123,7 @@ export default function App() {
               <WifiOff size={10} /> LOCAL-FIRST MESH
             </span>
           </div>
-          <span>GREENWAVE V2V v1.1 · LIVE DRIVE · OBS-COCKPIT · ADVISORY ONLY</span>
+          <span>GREENWAVE V2V v1.2 · NAV + LIVE DRIVE · OBS-COCKPIT · ADVISORY ONLY</span>
         </footer>
       </main>
 

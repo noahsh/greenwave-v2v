@@ -22,10 +22,13 @@ import { HighwaySwarmSim, SIM_CORRIDOR, type SimPacketEvent, type SimSnapshot } 
 import { YjsCorridorStore } from '../core/yjsCorridorStore';
 import { SpatialAudioEngine } from '../hardware/spatialAudio';
 import { BlackBoxRecorder } from '../hardware/blackBoxRecorder';
+import { CameraDashcam, cameraClipExtension } from '../hardware/cameraDashcam';
 import { ObdManager } from '../hardware/obdBluetooth';
 import { getNativeBridge } from '../hardware/nativeBridge';
 import { kmh } from '../lib/format';
 import { LiveDriveController, type DriveHazardKind } from './liveDrive';
+import { NavigationController } from '../nav/navigationController';
+import type { GeocodeResult, NavigationHazardInput } from '../nav/types';
 import {
   bearingDeg,
   encodeGeohash,
@@ -55,7 +58,7 @@ import type {
   V2VPacket,
 } from '../core/types';
 
-const APP_VERSION = '1.1.0';
+const APP_VERSION = '1.2.0';
 const MAX_HAZARDS = 14;
 const MAX_PACKETS = 30;
 const MAX_MESSAGES = 8;
@@ -164,6 +167,7 @@ export class GreenWaveRuntime {
   private trust = new KinematicTrustEngine();
   private audio = new SpatialAudioEngine();
   private recorder = new BlackBoxRecorder();
+  private camera = new CameraDashcam();
   private obd = new ObdManager();
   private mesh: TriPathMesh;
   private store: YjsCorridorStore;
@@ -171,6 +175,7 @@ export class GreenWaveRuntime {
   private latestSim: SimSnapshot;
   private roamer: GeohashRoamer | null = null;
   private driveController: LiveDriveController;
+  private navigation: NavigationController;
   private readonly demoRoom: string;
   private driveAutoP2P = false;
   private listeners = new Set<() => void>();
@@ -230,6 +235,7 @@ export class GreenWaveRuntime {
   private recorderCanvas: HTMLCanvasElement | null = null;
   private incidentTelemetry = new Map<string, TelemetryFrame[]>();
   private incidentClips = new Map<string, Blob>();
+  private incidentCameraClips = new Map<string, Blob>();
   private debugAttached = false;
 
   constructor() {
@@ -290,12 +296,23 @@ export class GreenWaveRuntime {
       /* Yjs observers only refresh the derived HUD; packet snapshots drive rendering. */
     });
 
+    this.navigation = new NavigationController(() => this.emit());
     this.driveController = new LiveDriveController({
       identity: this.identity,
       mesh: this.mesh,
       recorder: this.recorder,
       bridge: getNativeBridge(),
-      onUpdate: () => this.emit(),
+      onUpdate: () => {
+        const drive = this.driveController.current;
+        if (drive.lat !== null && drive.lon !== null) {
+          this.navigation.updatePosition(
+            { lat: drive.lat, lon: drive.lon },
+            drive.headingDeg,
+            drive.speedMps,
+          );
+        }
+        this.emit();
+      },
       onMessage: (message, tone) => this.pushMessage(message, tone),
       onIncident: (kind, note, data) =>
         this.captureIncident(kind, note, data.gForce, {
@@ -449,6 +466,7 @@ export class GreenWaveRuntime {
         persisted: this.store.stats.persisted,
       },
       drive: this.driveController.current,
+      nav: this.navigation.snapshot,
       identity: {
         signerIdHex: identity ? signerIdHex(identity.signerId) : '--------',
         secondsRemaining: this.identity.secondsRemaining(),
@@ -461,6 +479,7 @@ export class GreenWaveRuntime {
       motion: sim.motion,
       obd: { ...this.obdSnapshot, values: [...this.obdSnapshot.values], dtcs: [...this.obdSnapshot.dtcs] },
       audio: this.audio.state,
+      camera: { ...this.camera.state, evidenceCount: this.camera.evidenceCount },
       incidents: [...this.incidents],
       recording: this.recorder.state,
       convoyRoom: this.convoyRoom,
@@ -695,6 +714,7 @@ export class GreenWaveRuntime {
     };
     this.hazards.unshift(alert);
     if (this.hazards.length > MAX_HAZARDS) this.hazards.length = MAX_HAZARDS;
+    this.syncNavigationHazards();
     this.sim.applyCooperativeHazard(packet.signerId, packet.lat, packet.lon, packet.severity);
     void this.audio.hazardSonar(bearing, own.headingDeg, packet.severity, distance);
     this.pushMessage(message, hazardType === 'brake' ? 'critical' : 'warn');
@@ -1140,7 +1160,10 @@ export class GreenWaveRuntime {
 
   private cleanup(): void {
     const now = Date.now();
+    const hazardCount = this.hazards.length;
     this.hazards = this.hazards.filter((hazard) => now - hazard.confirmedAt < 25_000);
+    if (this.hazards.length !== hazardCount) this.syncNavigationHazards();
+    else if (this.navigation.snapshot.route) this.syncNavigationHazards();
     for (const [signerId, position] of this.peerPositions) {
       if (now - position.at > 10_000) this.peerPositions.delete(signerId);
     }
@@ -1428,6 +1451,7 @@ export class GreenWaveRuntime {
   async startDrive(enableGlobalMesh = true): Promise<boolean> {
     if (this.driveController.current.active) return true;
     if (!this.ready) return false;
+    this.navigation.resetSpeedLimit();
     this.sim.pause();
     const started = await this.driveController.start();
     if (!started) {
@@ -1440,6 +1464,18 @@ export class GreenWaveRuntime {
     } else {
       this.hazards = [];
       this.lastHazardEmit.clear();
+      this.syncNavigationHazards();
+      const live = this.driveController.current;
+      if (live.lat !== null && live.lon !== null) {
+        this.navigation.updatePosition(
+          { lat: live.lat, lon: live.lon },
+          live.headingDeg,
+          live.speedMps,
+        );
+      }
+      if (this.navigation.snapshot.route && this.navigation.snapshot.phase === 'preview') {
+        this.navigation.startNavigation();
+      }
       this.sendAnnouncements(true);
       void this.sendConvoyBeacon(true);
       if (enableGlobalMesh && this.networkOnline && !this.behavior.globalP2P) {
@@ -1469,7 +1505,12 @@ export class GreenWaveRuntime {
 
   stopDrive(): void {
     const wasActive = this.driveController.current.active;
+    const parked = this.driveController.current;
     this.driveController.stop();
+    this.navigation.stopNavigation();
+    if (wasActive && parked.lat !== null && parked.lon !== null) {
+      this.navigation.setParked({ lat: parked.lat, lon: parked.lon });
+    }
     if (this.driveAutoP2P) {
       void this.mesh.disableWebRTC();
       this.behavior = { ...this.behavior, globalP2P: false };
@@ -1490,13 +1531,104 @@ export class GreenWaveRuntime {
     return this.driveController.reportDebris();
   }
 
+  // -------------------------------------------------------------- navigation
+
+  async searchNav(query: string): Promise<void> {
+    await this.navigation.search(query);
+  }
+
+  clearNavSearch(): void {
+    this.navigation.clearSearch();
+  }
+
+  async chooseNavDestination(result: GeocodeResult): Promise<boolean> {
+    return this.navigation.chooseDestination(result);
+  }
+
+  async locateForRoute(): Promise<boolean> {
+    return (await this.navigation.locate()) !== null;
+  }
+
+  startNavigation(): boolean {
+    const drive = this.driveController.current;
+    if (drive.lat !== null && drive.lon !== null) {
+      this.navigation.updatePosition(
+        { lat: drive.lat, lon: drive.lon },
+        drive.headingDeg,
+        drive.speedMps,
+      );
+    }
+    const started = this.navigation.startNavigation();
+    this.emit();
+    return started;
+  }
+
+  stopNavigation(): void {
+    this.navigation.stopNavigation();
+    this.emit();
+  }
+
+  clearNavigation(): void {
+    this.navigation.clearDestination();
+    this.emit();
+  }
+
+  selectNavRoute(index: number): void {
+    this.navigation.selectRoute(index);
+    this.emit();
+  }
+
+  toggleNavVoice(): void {
+    this.navigation.toggleVoice();
+    this.emit();
+  }
+
+  toggleNavNorthUp(): void {
+    this.navigation.toggleMapNorthUp();
+    this.emit();
+  }
+
+  async routeToParked(): Promise<boolean> {
+    return this.navigation.routeToParked();
+  }
+
+  forgetParkedCar(): void {
+    this.navigation.clearParked();
+  }
+
+  /** Merge short-lived live alerts with the 5-minute CRDT corridor cache for routing. */
+  private syncNavigationHazards(): void {
+    const merged = new Map<string, NavigationHazardInput>();
+    for (const hazard of this.hazards) {
+      merged.set(hazard.id, {
+        id: hazard.id,
+        type: hazard.type,
+        lat: hazard.lat,
+        lon: hazard.lon,
+        severity: hazard.severity,
+        message: hazard.message,
+      });
+    }
+    for (const hazard of this.store.getHazards()) {
+      const id = `crdt:${hazard.id}`;
+      merged.set(id, {
+        id,
+        type: hazard.type,
+        lat: hazard.lat,
+        lon: hazard.lon,
+        severity: hazard.severity,
+        message: hazard.note,
+      });
+    }
+    this.navigation.setHazards([...merged.values()]);
+  }
+
   private addDriveHazard(
     kind: DriveHazardKind,
     lat: number,
     lon: number,
     severity: number,
-  ): void {
-    const type: HazardAlert['type'] =
+  ): void {    const type: HazardAlert['type'] =
       kind === 'pothole'
         ? 'pothole'
         : kind === 'hydroplane'
@@ -1543,6 +1675,7 @@ export class GreenWaveRuntime {
       });
     }
     this.pushMessage(label, kind === 'brake' ? 'critical' : 'warn');
+    this.syncNavigationHazards();
     this.emit();
   }
 
@@ -1550,6 +1683,79 @@ export class GreenWaveRuntime {
     this.recorder.stopDashcam();
     this.pushMessage('Dashcam loop stopped · telemetry buffer retained', 'info');
     this.emit();
+  }
+
+  // ------------------------------------------------------------------ camera
+
+  isCameraSupported(): boolean {
+    return this.camera.isSupported();
+  }
+
+  attachCameraPreview(video: HTMLVideoElement | null): void {
+    this.camera.attachPreview(video);
+  }
+
+  async startCamera(): Promise<boolean> {
+    const started = await this.camera.start({ facingMode: 'environment' });
+    if (!started) {
+      this.pushMessage(this.camera.state.error ?? 'Camera unavailable', 'warn');
+      this.emit();
+      return false;
+    }
+    this.pushMessage('Camera dashcam armed · 60 s local buffer · evidence stays on device', 'good');
+    this.emit();
+    return true;
+  }
+
+  stopCamera(): void {
+    const wasActive = this.camera.state.active;
+    this.camera.stop();
+    if (wasActive) this.pushMessage('Camera stopped · tracks released', 'info');
+    this.emit();
+  }
+
+  async switchCameraFacing(): Promise<boolean> {
+    const changed = await this.camera.switchFacingMode();
+    this.pushMessage(
+      changed
+        ? `Camera → ${this.camera.state.facingMode === 'environment' ? 'rear' : 'front'}`
+        : this.camera.state.error ?? 'Camera switch failed',
+      changed ? 'info' : 'warn',
+    );
+    this.emit();
+    return changed;
+  }
+
+  /** Download the retained ~60 s camera window as a local WebM file. */
+  downloadCameraClip(): boolean {
+    const clip = this.camera.snapshot();
+    if (!clip) {
+      this.pushMessage('No camera buffer yet · arm the camera first', 'warn');
+      this.emit();
+      return false;
+    }
+    const url = URL.createObjectURL(clip);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = `greenwave-camera-${Date.now()}.${cameraClipExtension(this.camera.state.mimeType)}`;
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 2_000);
+    this.pushMessage(`Camera clip exported · ${(clip.size / 1024).toFixed(0)} KB`, 'good');
+    this.emit();
+    return true;
+  }
+
+  /** Freeze a camera clip without stopping the rolling buffer. */
+  captureCameraEvidence(): boolean {
+    const clip = this.camera.takeIncidentClip();
+    if (!clip) {
+      this.pushMessage('No camera buffer to freeze · arm the camera first', 'warn');
+      this.emit();
+      return false;
+    }
+    this.pushMessage('Camera evidence clip frozen locally', 'good');
+    this.emit();
+    return true;
   }
 
   captureIncident(
@@ -1563,6 +1769,7 @@ export class GreenWaveRuntime {
     const at = location?.at ?? Date.now();
     const telemetry = this.recorder.getTelemetryWindow().slice();
     const clip = this.recorder.getClipBlob();
+    const cameraClip = this.camera.state.active ? this.camera.takeIncidentClip() : null;
     const incident: BlackBoxIncident = {
       id: `INC-${at.toString(36).toUpperCase()}-${this.incidentCounter}`,
       at,
@@ -1579,7 +1786,7 @@ export class GreenWaveRuntime {
       lon: location?.lon ?? vehicle.lon,
       note,
       telemetrySamples: telemetry.length,
-      clipAvailable: clip !== null,
+      clipAvailable: clip !== null || cameraClip !== null,
     };
     this.incidents.unshift(incident);
     if (this.incidents.length > 20) this.incidents.length = 20;
@@ -1596,6 +1803,15 @@ export class GreenWaveRuntime {
         this.incidentClips.delete(oldest);
       }
       void this.recorder.archiveToOpfs(`${incident.id}.webm`, clip);
+    }
+    if (cameraClip) {
+      this.incidentCameraClips.set(incident.id, cameraClip);
+      while (this.incidentCameraClips.size > 3) {
+        const oldest = this.incidentCameraClips.keys().next().value;
+        if (oldest === undefined) break;
+        this.incidentCameraClips.delete(oldest);
+      }
+      void this.recorder.archiveToOpfs(`${incident.id}-camera.webm`, cameraClip);
     }
     this.persistIncidents();
     this.pushMessage(`Incident vaulted · ${incident.id}`, 'warn');
@@ -1629,6 +1845,7 @@ export class GreenWaveRuntime {
       {
         telemetry: this.incidentTelemetry.get(incidentId) ?? [],
         clip: includeClip ? this.incidentClips.get(incidentId) ?? null : null,
+        cameraClip: includeClip ? this.incidentCameraClips.get(incidentId) ?? null : null,
       },
     );
   }
@@ -1756,6 +1973,7 @@ export class GreenWaveRuntime {
       glosa: this.sim.glosa,
       trust: this.trust,
       store: this.store,
+      navigation: this.navigation,
       frameBytes: FRAME_BYTES,
       verifyStats: () => this.trust.getStats(),
       keys: () => this.keys.size,
@@ -1797,11 +2015,13 @@ export class GreenWaveRuntime {
     if (this.obdPollTimer) clearInterval(this.obdPollTimer);
     this.obdPollTimer = null;
     this.driveController.dispose();
+    this.navigation.dispose();
     this.sim.stop();
     this.mesh.stop();
     this.store.close();
     this.audio.dispose();
     this.recorder.stopDashcam();
+    this.camera.stop();
     this.identity.dispose();
     this.listeners.clear();
   }

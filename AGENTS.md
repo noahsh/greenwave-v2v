@@ -10,12 +10,15 @@ prevent the app from booting offline.
 ```bash
 npm install
 npm run typecheck        # tsc --noEmit
-npm run test:core        # Node test runner: codec/crypto/trust/IMU/GLOSA/OBD invariants
+npm run test:unit        # core + navigation + speed-limit + camera unit suites
+npm run test:nav         # OSRM parse/projection/announcements, Photon coordinate fallback
+npm run test:speed       # OSM maxspeed parsing, nearest way, cache/TTL
+npm run test:camera      # camera MIME/retention helpers and fail-closed state
 npm run build            # vite production build
 npm run dev              # local cockpit
 npm run preview          # production preview
 npm run relay            # optional zero-dependency geohash WebSocket relay (port 8787)
-npx playwright test      # E2E, uses Chromium + two-tab BroadcastChannel mesh
+npx playwright test      # E2E, Chromium + two-tab BroadcastChannel mesh + mocked OSRM/OSM
 ```
 
 ## Non-negotiable safety invariants
@@ -52,9 +55,13 @@ npx playwright test      # E2E, uses Chromium + two-tab BroadcastChannel mesh
    `(signerId, seq)` pairs, non-monotonic vehicle timestamps, impossible kinematics, or
    unknown keys are rejected. Authenticated impossible kinematics may quarantine the signer;
    unauthenticated forged frames are quarantined as frames and counted globally.
-7. **Privacy.** No cloud account, no trip upload, no telemetry leaves the device unless the
-   user explicitly exports a BlackBox archive or enables the relay. Ephemeral keys rotate
-   every 10 minutes; only first 4 bytes of the key digest are transmitted.
+7. **Privacy.** No cloud account, no trip upload and no signed V2V telemetry leaves the device
+   unless the user explicitly exports a BlackBox archive or enables the relay. Navigation is an
+   explicit, user-triggered exception: Photon receives search text (plus optional location bias),
+   OSRM receives route endpoints, and Overpass receives the current position while the car is moving.
+   Those requests are not signed V2V frames, are disclosed in the pre-drive/search UI, and are never
+   stored as cloud trip history. Ephemeral keys rotate every 10 minutes; only the first 4 bytes of the
+   key digest are transmitted.
 8. **Sybil floor & key admission.** Announcements must declare at least the 13-bit network
    Hashcash difficulty and carry an ECDSA proof-of-possession. A sender may not lower its own PoW
    requirement or claim a future epoch. Local keys are never evicted; remote admission uses
@@ -65,7 +72,13 @@ npx playwright test      # E2E, uses Chromium + two-tab BroadcastChannel mesh
    user/auto hazard reports; it never controls brakes, throttle or steering. The UI must show
    `NO SPaT` in live mode instead of inventing green phases. Manual hazard controls are for a
    passenger or parked use. Location broadcasts stop when Drive ends. Internet peer discovery is
-   opt-out and must be disclosed before starting; no cloud account is used.
+   opt-out and must be disclosed before starting; no cloud account is used. Destination search is
+   disabled above 9 km/h in the moving HUD. Speed-limit warnings and turn-by-turn speech are
+   advisory; an unknown limit is `—`, never a fabricated number. Auto-reroute requires a sustained
+   off-route deviation and must not react to a single bad GPS fix.
+10. **The camera is off by default.** Arming it is an explicit tap, it records no audio, keeps a
+    60-second local ring, releases tracks on stop, and never uploads frames. Camera evidence is
+    included in an incident ZIP only when the user explicitly exports it.
 
 ## Module boundaries
 
@@ -79,7 +92,8 @@ npx playwright test      # E2E, uses Chromium + two-tab BroadcastChannel mesh
 | `src/core/glosaEngine.ts` | SPaT learning, green-wave solver | React |
 | `src/core/yjsCorridorStore.ts` | CRDT persistence of lights/hazards | React |
 | `src/net/*` | transport adapters, roaming | React, UI |
-| `src/hardware/*` | device I/O, audio, recording | React, UI |
+| `src/nav/*` | Photon search, OSRM routing, projection, speed limits, nav state | React, UI |
+| `src/hardware/*` | device I/O, audio, camera, recording | React, UI |
 | `src/sim/*` | deterministic physics + packet injection | React, UI |
 | `src/runtime/liveDrive.ts` | GPS/IMU Drive controller, signed heartbeats/hazards | view components |
 | `src/runtime/*` | orchestration, React external store | view components |
@@ -104,6 +118,21 @@ sensor / sim
 
 A failure at any gate is counted and exposed in the trust ledger. Silent drops are forbidden.
 
+## Navigation pipeline
+
+```
+destination search (Photon / direct coordinates)
+  → OSRM driving route + alternatives (GeoJSON/steps)
+  → projectOnRoute (nearest polyline segment, remaining distance)
+  → P2P hazard projection (live alerts + CRDT corridor cache, ≤160 m)
+  → route scoring / recommended alternative
+  → turn-by-turn speech + OSM speed-limit lookup
+  → off-route confirmation → auto-reroute
+```
+
+The offline fallback is a clearly labelled geodesic, not a fabricated road. Navigation never feeds
+back into trust, quorum or packet-signing decisions.
+
 ## Design tokens
 
 Use CSS custom properties from `src/styles.css`: `--obsidian #05070B`,
@@ -114,6 +143,7 @@ New components must reuse `Panel`, `Readout`, `StatusDot` primitives where possi
 ## Definition of done for a phase
 
 - `npm run typecheck` exits 0.
+- `npm run test:unit` exits 0.
 - `npm run build` exits 0.
 - No TODO/FIXME/placeholder strings in `src/`.
 - New public functions documented with a one-line comment describing inputs, units, outputs.
