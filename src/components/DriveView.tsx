@@ -59,6 +59,9 @@ function DriveSetup({ snapshot, onOpenDemo }: { snapshot: RuntimeSnapshot; onOpe
   const runtime = getRuntime();
   const install = usePwaInstall();
   const [consent, setConsent] = useState(false);
+  const [internetMesh, setInternetMesh] = useState(
+    typeof navigator === 'undefined' ? true : navigator.onLine,
+  );
   const [installHelp, setInstallHelp] = useState<'ios' | 'manual' | null>(null);
   const drive = snapshot.drive;
   const geolocationSupported = typeof navigator !== 'undefined' && 'geolocation' in navigator;
@@ -66,7 +69,7 @@ function DriveSetup({ snapshot, onOpenDemo }: { snapshot: RuntimeSnapshot; onOpe
 
   const start = async (): Promise<void> => {
     if (!canStart) return;
-    await runtime.startDrive();
+    await runtime.startDrive(internetMesh);
   };
 
   const installApp = async (): Promise<void> => {
@@ -129,6 +132,18 @@ function DriveSetup({ snapshot, onOpenDemo }: { snapshot: RuntimeSnapshot; onOpe
                   <span>
                     I’m parked, the phone is mounted, and I understand my approximate location is
                     shared P2P with nearby GreenWave vehicles while Drive is active.
+                  </span>
+                </label>
+                <label className="drive-internet-mesh" data-testid="drive-mesh-label">
+                  <input
+                    type="checkbox"
+                    checked={internetMesh}
+                    onChange={(event) => setInternetMesh(event.target.checked)}
+                    data-testid="drive-internet-mesh"
+                  />
+                  <span>
+                    Join internet peer discovery (WebRTC signaling) so phones in the same live geohash
+                    can find each other. Telemetry stays P2P; no account. Disable to use local mesh only.
                   </span>
                 </label>
                 <button

@@ -278,10 +278,12 @@ shows `ACQUIRING GPS` until the first fix; no packet is broadcast without a fix.
 At 10 Hz it pushes speed/heading/G-force telemetry into the BlackBox ring and draws the same data
 to the dedicated evidence canvas. At 2 Hz it signs a 128-byte heartbeat with the primary
 ephemeral identity and broadcasts it to the current geohash-6 room. It switches rooms using
-`GeohashRoamer` with the live position and pre-warms the next two cells. While Drive is active,
+`GeohashRoamer` with the live position and pre-warms the next two cells. When online and the
+pre-drive “Join internet mesh” box is checked, the runtime enables Trystero/nostr peer discovery
+for the live geohash room (opt-out; local BroadcastChannel always remains). While Drive is active,
 the runtime announces only the primary device key and stops announcing demo vehicle identities;
 the demo corridor is paused. Ending the session stops location/motion watchers, releases the
-wake lock, returns to the demo room and resumes the simulator.
+wake lock, disables auto-started signaling, returns to the demo room and resumes the simulator.
 
 Hard braking is detected from either IMU longitudinal deceleration above 0.35 g for 280 ms, or a
 GPS speed drop above 3.2 m/s² when IMU orientation is unreliable. Impacts come from the

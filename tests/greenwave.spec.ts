@@ -371,6 +371,7 @@ test.describe('GreenWave V2V — production runtime', () => {
       await go(page, 'drive');
       await expect(page.getByTestId('drive-setup')).toBeVisible();
       await page.getByTestId('drive-consent').check();
+      await page.getByTestId('drive-internet-mesh').uncheck();
       await page.getByTestId('drive-start').click();
       await expect(page.getByTestId('drive-hud')).toBeVisible({ timeout: 25_000 });
       await expect.poll(async () => (await snapshot(page)).drive.active, { timeout: 20_000 }).toBe(true);

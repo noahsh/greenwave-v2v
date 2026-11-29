@@ -172,6 +172,7 @@ export class GreenWaveRuntime {
   private roamer: GeohashRoamer | null = null;
   private driveController: LiveDriveController;
   private readonly demoRoom: string;
+  private driveAutoP2P = false;
   private listeners = new Set<() => void>();
   private snapshot: RuntimeSnapshot;
   private emitTimer: ReturnType<typeof setTimeout> | null = null;
@@ -1424,7 +1425,7 @@ export class GreenWaveRuntime {
     return started;
   }
 
-  async startDrive(): Promise<boolean> {
+  async startDrive(enableGlobalMesh = true): Promise<boolean> {
     if (this.driveController.current.active) return true;
     if (!this.ready) return false;
     this.sim.pause();
@@ -1441,15 +1442,39 @@ export class GreenWaveRuntime {
       this.lastHazardEmit.clear();
       this.sendAnnouncements(true);
       void this.sendConvoyBeacon(true);
+      if (enableGlobalMesh && this.networkOnline && !this.behavior.globalP2P) {
+        this.driveAutoP2P = true;
+        void this.enableDriveP2P();
+      }
       this.pushMessage('LIVE DRIVE · GPS + IMU mesh active · no SPaT feed', 'good');
     }
     this.emit();
     return started;
   }
 
+  private async enableDriveP2P(): Promise<void> {
+    const ok = await this.mesh.enableWebRTC();
+    this.behavior = { ...this.behavior, globalP2P: ok };
+    if (ok) {
+      this.pushMessage('Internet mesh live · same-geohash peers can join', 'good');
+    } else {
+      this.driveAutoP2P = false;
+      this.pushMessage(
+        this.mesh.getStatus().lastError ?? 'Internet signaling unavailable · local mesh only',
+        'warn',
+      );
+    }
+    this.emit();
+  }
+
   stopDrive(): void {
     const wasActive = this.driveController.current.active;
     this.driveController.stop();
+    if (this.driveAutoP2P) {
+      void this.mesh.disableWebRTC();
+      this.behavior = { ...this.behavior, globalP2P: false };
+      this.driveAutoP2P = false;
+    }
     this.mesh.switchRoom(this.demoRoom);
     this.sim.resume();
     this.sendAnnouncements(true);

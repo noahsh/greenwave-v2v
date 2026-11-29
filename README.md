@@ -11,7 +11,7 @@ telemetry + HUD evidence loop on the device.
 
 - **No account, no cloud, no mandatory server.**
 - **Live car mode:** real GPS speed/heading, IMU G-force, automatic hard-brake detection, signed P2P hazard
-  reports, wake-lock and a full-screen mounted-phone HUD.
+  reports, optional internet peer discovery, wake-lock and a full-screen mounted-phone HUD.
 - **Real cryptography:** ephemeral ECDSA P-256, 32-bit Hashcash nonce space, 128-byte binary frames,
   proof-of-possession key announcements.
 - **Real physics:** six independent IDM vehicles, 60 Hz IMU conditioning, 10 Hz telemetry.
@@ -25,6 +25,8 @@ telemetry + HUD evidence loop on the device.
 2. **Android:** browser menu → **Install app** (or the in-app **Install App** button).
    **iPhone:** Safari → **Share** → **Add to Home Screen**.
 3. Mount the phone before driving. Open **Live Drive**, accept the safety consent, and tap **Start Live Drive**.
+   Leave **Join internet mesh** checked if you want phones in the same geohash to discover each other over
+   public WebRTC signaling; disable it for a local-only mesh.
 4. Allow precise location (and motion on iOS) so the cockpit can sign real telemetry.
 
 Live Drive does **not** invent traffic-light phases. City SPaT/crowd signal data is not available, so GLOSA is
@@ -67,7 +69,7 @@ chunk; a reload with the network disabled boots the cockpit and the 3D swarm map
 
 | Mode | What it does |
 | --- | --- |
-| **Live Drive** | Full-screen mounted-phone HUD: real GPS speed/heading, IMU G-force, signed heartbeats, auto hard-brake/impact reports, hazard sharing, awake lock and a no-SPaT honesty label. |
+| **Live Drive** | Full-screen mounted-phone HUD: real GPS speed/heading, IMU G-force, signed heartbeats, auto hard-brake/impact reports, hazard sharing, optional internet peer discovery, awake lock and a no-SPaT honesty label. |
 | **Cockpit HUD** | F1-style GLOSA target coast ribbon, speed, G-force friction ball, SPaT signal horizon, signed mesh radar, OBD rail, hazard feed, windshield-mirror projection. |
 | **Floating Pill & PiP** | Document Picture-in-Picture speed/pill above other maps, with a draggable in-page dock fallback. |
 | **Swarm Lab** | Six cars over a procedural 3D MapLibre corridor, IDM physics, real signed packets, chaos injectors, trust ledger, packet inspector, CGNAT fallback. |
@@ -136,8 +138,9 @@ and the production build.
   the `NativeBridge` interface and capability fallbacks are already wired.
 - MapLibre renders a procedural offline corridor with no tile requests. If WebGL is unavailable, a Canvas
   fallback keeps telemetry visible.
-- Global WebRTC is opt-in because public signaling relays require a network connection; local two-tab mesh and
-  the road-physics demo work fully offline.
+- Global WebRTC is enabled by default for Live Drive (opt-out in the pre-drive checklist) because phone-to-phone
+  geohash discovery needs signaling; the Swarm Lab keeps it opt-in. Local two-tab mesh and the road-physics
+  demo work fully offline.
 - Live city GLOSA requires an external SPaT signal feed; it is deliberately marked unavailable rather than
   fabricated.
 

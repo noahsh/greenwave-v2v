@@ -64,7 +64,8 @@ npx playwright test      # E2E, uses Chromium + two-tab BroadcastChannel mesh
    confirm the phone is mounted and the car is parked. It broadcasts only signed telemetry and
    user/auto hazard reports; it never controls brakes, throttle or steering. The UI must show
    `NO SPaT` in live mode instead of inventing green phases. Manual hazard controls are for a
-   passenger or parked use. Location broadcasts stop when Drive ends.
+   passenger or parked use. Location broadcasts stop when Drive ends. Internet peer discovery is
+   opt-out and must be disclosed before starting; no cloud account is used.
 
 ## Module boundaries
 

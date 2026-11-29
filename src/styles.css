@@ -2968,6 +2968,25 @@ a {
   margin-top: 1px;
   flex: none;
 }
+.drive-internet-mesh {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding-top: 9px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+  font-size: 9.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  max-width: 620px;
+  cursor: pointer;
+}
+.drive-internet-mesh input {
+  accent-color: var(--cyan);
+  width: 16px;
+  height: 16px;
+  margin-top: 1px;
+  flex: none;
+}
 .drive-start {
   width: fit-content;
   min-width: 250px;
